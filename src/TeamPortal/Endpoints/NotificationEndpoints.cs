@@ -63,8 +63,13 @@ public static class NotificationEndpoints
                 await WriteSseEventAsync(ctx.Response.Body, n);
 
             // 2. 30 秒心跳保活(防 nginx/proxy 超时断连)
-            using var heartbeat = new PeriodicTimer(TimeSpan.FromSeconds(30));
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            //
+            // ⚠️ 这里**不能**用同一个 PeriodicTimer 反复 WaitForNextTickAsync：
+            // 新事件先到时心跳任务还没结束，下一轮再对一个还在等待的 timer 调用 →
+            // InvalidOperationException（PeriodicTimer 只允许一个并发等待者），
+            // 线上表现为 SSE 连接 500 + "response has already started" 日志刷屏。
+            // 改用 Task.Delay + 每轮独立 CTS：取消本轮 delay 不会污染下一轮。
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
 
             try
             {
@@ -73,7 +78,8 @@ public static class NotificationEndpoints
                 {
                     // 同时等心跳或新事件(任一即返回)
                     var waitEvent = reader.WaitToReadAsync(cts.Token).AsTask();
-                    var waitHeartbeat = heartbeat.WaitForNextTickAsync(cts.Token).AsTask();
+                    using var tickCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    var waitHeartbeat = Task.Delay(TimeSpan.FromSeconds(30), tickCts.Token);
                     var first = await Task.WhenAny(waitEvent, waitHeartbeat);
                     if (first == waitHeartbeat)
                     {
@@ -81,6 +87,8 @@ public static class NotificationEndpoints
                         await ctx.Response.Body.FlushAsync(cts.Token);
                         continue;
                     }
+                    // 新事件先到：取消本轮心跳，避免残留一个 30s 的 delay 任务
+                    tickCts.Cancel();
                     // 新事件
                     while (reader.TryRead(out var item))
                         await WriteSseEventAsync(ctx.Response.Body, item);
