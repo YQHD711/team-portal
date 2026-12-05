@@ -19,6 +19,18 @@ export function isAuthenticated(): boolean {
   return getToken() !== null;
 }
 
+/**
+ * 当前是否已经在登录页。
+ *
+ * 401 处理里跳 /auth/login 是给「登录后令牌过期」用的；但如果当前就是登录页
+ * （登录页会加载匿名数据，遇到需要登录的接口会 401），再设置同样的 href 会让浏览器
+ * 重新加载整页 → 新页面又发起同一请求 → 又 401 → 无限自动刷新。这里用来避免自刷新。
+ */
+export function isOnLoginPage(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/auth/login");
+}
+
 /** Decode role from JWT payload (server-signed, not tamperable client-side). */
 function decodeRole(): string | null {
   const token = getToken();

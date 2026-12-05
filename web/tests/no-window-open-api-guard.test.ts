@@ -14,15 +14,20 @@ import { join, relative } from "node:path";
  */
 
 const webRoot = join(__dirname, "..");
-const SKIP_DIRS = new Set(["node_modules", ".next", "test-results", "playwright-report", ".turbo", "coverage"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", "test-results", "playwright-report", ".turbo", "coverage", ".pytest_cache"]);
 
 function walk(dir: string): string[] {
   const out: string[] = [];
-  for (const name of readdirSync(dir)) {
+  let names: string[];
+  // 无权限的缓存目录（如 .pytest_cache）直接跳过：守卫扫的是源码，不该被无关目录搞挂
+  try { names = readdirSync(dir); } catch { return out; }
+  for (const name of names) {
     if (SKIP_DIRS.has(name)) continue;
     const full = join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...walk(full));
-    else if (/\.tsx?$/.test(name)) out.push(full);
+    try {
+      if (statSync(full).isDirectory()) out.push(...walk(full));
+      else if (/\.tsx?$/.test(name)) out.push(full);
+    } catch { /* 无权限/链接断裂：跳过 */ }
   }
   return out;
 }

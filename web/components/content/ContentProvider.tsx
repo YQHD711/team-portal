@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { getToken } from "@/lib/auth";
 import { defaultText } from "@/lib/copy/catalog";
 import { TOURS } from "@/lib/tours/registry";
 import { mergeTour, type GuideOverride } from "@/lib/tours/merge";
@@ -38,7 +39,12 @@ export function ContentProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setOverrides({});
     }
-    // 引导需要登录；未登录时接口 401，静默跳过
+    // 引导需要登录：未登录时直接跳过请求。
+    // 登录页也挂着这个 Provider，若在登录页发受保护请求 → 401 → 跳登录页 → 整页重载 → 死循环。
+    if (!getToken()) {
+      setGuideOverrides({});
+      return;
+    }
     try {
       const rows = await api.get<GuideOverride[]>("/api/content/guides");
       const map: Record<string, GuideOverride> = {};
