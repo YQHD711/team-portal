@@ -4,6 +4,7 @@
  */
 
 import { API_BASE, isBrowser } from "./api-base";
+import { isOnLoginPage } from "./auth";
 
 const DEFAULT_TIMEOUT = 30000; // 30 seconds
 const IDLE_TIMEOUT = 60000; // 读空闲超时：这么久没有字节才算断流
@@ -65,7 +66,7 @@ export async function downloadWithProgress(endpoint: string, options: DownloadOp
 
     if (res.status === 401 && isBrowser()) {
       localStorage.removeItem("token");
-      window.location.href = "/auth/login";
+      if (!isOnLoginPage()) window.location.href = "/auth/login";
       throw new Error("登录已过期，请重新登录");
     }
     if (!res.ok) {

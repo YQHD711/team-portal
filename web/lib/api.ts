@@ -1,6 +1,7 @@
 /** API client for Team Portal backend. All HTTP requests go through here. */
 
 import { API_BASE, isBrowser } from "./api-base";
+import { isOnLoginPage } from "./auth";
 import { downloadWithProgress, type DownloadOptions, type DownloadProgress } from "./api-download";
 
 export type { DownloadOptions, DownloadProgress };
@@ -41,10 +42,10 @@ async function request<T>(
 
     clearTimeout(timeoutId);
 
-    // Auto-redirect on 401
+    // Auto-redirect on 401（登录页上不跳，否则会自刷新成死循环）
     if (res.status === 401 && isBrowser()) {
       localStorage.removeItem("token");
-      window.location.href = "/auth/login";
+      if (!isOnLoginPage()) window.location.href = "/auth/login";
       throw new Error("登录已过期，请重新登录");
     }
 
@@ -122,7 +123,7 @@ export const api = {
       clearTimeout(timeoutId);
       if (res.status === 401 && isBrowser()) {
         localStorage.removeItem("token");
-        window.location.href = "/auth/login";
+        if (!isOnLoginPage()) window.location.href = "/auth/login";
         throw new Error("登录已过期，请重新登录");
       }
       if (!res.ok) {
