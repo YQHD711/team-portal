@@ -6,6 +6,52 @@
 
 ---
 
+## 0. 2026-11 / 2026-12 接口变更（最新）
+
+### 权限矩阵
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/me/permissions` | 登录 | `{ role, permissions: string[] }` 当前角色生效权限 |
+| GET | `/api/admin/permissions` | `perm:admin.permissions.manage` | 权限目录 + 默认矩阵 + 覆盖行 |
+| PUT | `/api/admin/permissions` | 同上 | `[{role, permission, allowed}]`，只落差异 |
+| DELETE | `/api/admin/permissions/{role}` | 同上 | 恢复该角色默认（删覆盖行） |
+
+后端为每个权限点注册 `perm:<key>` 策略；未知角色/权限拒绝；不允许收回 admin 的 `admin.permissions.manage`。
+
+### 内容覆盖
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/content/texts` | 匿名（default 限流） | `{key: value}` 文案覆盖（登录页也要能配） |
+| GET | `/api/content/guides` | 登录 | 启用的引导覆盖（未登录时前端不再请求） |
+| GET/PUT/DELETE | `/api/me/tours[/{key}]` | 登录 | 引导进度（只能读写本人） |
+| GET/PUT/DELETE | `/api/admin/content/texts[/{key}]` | AdminOnly | 文案覆盖管理 |
+| GET/PUT/DELETE | `/api/admin/content/guides[/{tourKey}]` | AdminOnly | 引导覆盖管理（StepsJson 必须为 JSON 数组） |
+
+### 物料等级与读权限
+
+- `GET /api/inventory` 按调用者角色**自动过滤**可查看等级（无 `grades` 查询参数）；A/B/C 由 `material.inventory.view.a/b/c` 决定。
+- 详情 / `by-code` / `transactions` / 房间平面图 items：要求「查看库存 + 该等级」，不满足返回 **404**（避免存在性预言机）。
+
+### 设备
+
+- `GET /api/device/materials/{code}`：除设备凭据外必须带 `X-Device-Session`（设备内用户会话），并按该用户权限与物料等级过滤；否则 401/404。
+- `POST /api/device/materials/{code}/stock`：单次 `delta` 限幅 **±1000**（原 ±1,000,000）。
+
+### 安全修复带来的行为变更
+
+- `GET /api/wiki/tasks/{id}/doc`：拒绝 `..`/绝对路径，并校验 Wiki 项目可见性。
+- 电池归还：仅本人借出或 staff；非 staff 不能传 `health`；`/export` 需 `material.battery.manage`，`/loans`、`/overdue` 需 `material.battery.view`。
+- 报损记录：staff 看全部，成员只看自己提交的。
+- 知识库读（tree/content/download）与文件下载需对应 `content.*.view` 权限。
+
+### 导出
+
+前端已移除所有导出入口（导出 PDF / 浏览器打印 / CSV）；以下后端接口仍存在但 UI 不再使用：
+`GET /api/battery/export`、`/api/battery/loans/export`、`/api/admin/logs/export`、`/api/admin/logs/operations/export`。
+
+---
 ## 1. 基础约定
 
 | 项 | 值 |
