@@ -1,6 +1,6 @@
 # 雏鹰之翼航模队管理系统 — 架构设计文档
 
-> 创建: 2026-06-22 | 更新: 2026-09-06 | 状态: 已上线 v1.0
+> 创建: 2026-06-22 | 更新: 2026-12-06（main = `4410675`） | 状态: 已上线 v1.1
 
 ---
 
@@ -10,14 +10,22 @@
 
 **核心功能:**
 - 知识库: 队员手册、调参指南、竞赛规则（MDX 渲染 + 代码高亮 + Mermaid 流程图）
-- 零件库存: 零件索引、借用归还、用量统计
+- 零件库存: 索引、A/B/C 等级可见性、库位布局、领用归还、盘点、报损、采购
+- 电池借还: 单件台账、扫码借还、流水、超时提醒、标签直连打印
 - 飞行日志: .tlog 解析 + recharts 可视化
-- AI 助手: 问答搜索（DeepSeek API SSE 流式）
-- 管理后台: 用户/部门/资料 CRUD + 权限系统
+- AI 助手: 问答搜索（DeepSeek API SSE 流式）+ 实时库存（按等级过滤）
+- 管理后台: 用户/部门/资料/考核/邀请码/日志/备份/设备 + **可配置权限矩阵（44 点）**
+- 内容管理: 界面文案（66 条）与使用引导（27 条）后台可编辑/预览，未覆盖回落代码默认
+- 标签打印: 精臣 K3W 直连打印（物料/库位/电池）；系统不提供导出 PDF / 浏览器打印
 - 文档上传: PDF/DOCX/MD 自动提取文本入库
 
-**角色系统（2026-09 更新）:**
-| 角色 | 权限范围 |
+**角色系统（2026-12 更新：可配置权限矩阵）:**
+
+> 角色仍是 admin / 部长 / member 三种，但具体权限由 **44 个权限点**的矩阵决定（管理端「权限管理」可调）。
+> 默认值：member 18、部长 35、admin 44；数据库只存覆盖值，恢复默认 = 删覆盖行。
+> 每个权限点同时注册 `perm:<key>` 授权策略，前端菜单/按钮与后端端点读同一矩阵。
+
+| 角色 | 默认权限范围 |
 |---|---|
 | admin | 全部功能。另独享：系统设置 / 系统日志 / 回收站 / 备份恢复 / 云存储 / AI 管理员（只读运维助手）、部门增删改、添加/删除队员、邀请码全量、领用管理员终审 |
 | 部长（按部门） | 组织架构/盘点/档案等**只在本部门内自主**：可编辑本部门任何非 admin（含同部门部长、自己）的账号（角色 member↔部长、可调部门）、盘点管理权（仅自己发起的）；可生成并管理自己发出的邀请码。**不可**：见/动其它部门与未分配成员、触碰 admin、授予 admin、进 6 个 admin-only 管理页 |
@@ -57,6 +65,33 @@ ASP.NET Core 后端 (src/TeamPortal/)
 |---|---|---|---|
 | frontend | node:24-alpine | 3000 | Next.js SSR |
 | backend | mcr.microsoft.com/dotnet/aspnet:10.0 | 8080 | ASP.NET Core API（含 AI 代理 / 解析器，2026-09 收编 Python ai-service） |
+| wiki-nginx | nginx:alpine | 80/443(UDP+TCP) | 站点入口：TLS（Let's Encrypt IP 证书）、HTTP/3、反代 frontend、ArduPilot 中文镜像 |
+
+---
+
+## 二·五、权限与内容层（2026-11 新增）
+
+### 权限矩阵
+
+| 层 | 实现 |
+|---|---|
+| 定义 | `src/TeamPortal/Services/Permissions/PermissionCatalog.cs`：44 个权限点 + 4 组 + 默认矩阵 |
+| 服务 | `PermissionService`：内存矩阵、`ReloadAsync`、`SaveAsync`（只落差异行）、`ResetRoleAsync`（删覆盖行） |
+| 授权 | `Program.cs` 为每个权限点注册 `perm:<key>` 策略；端点用 `RequireAuthorization("perm:...")` 或 handler 内 `perms.Has(role, key)` |
+| 管理 | `GET/PUT/DELETE /api/admin/permissions/{role}`（需 `admin.permissions.manage`；禁止收回自己的该权限） |
+| 前端 | `PermissionsProvider.can()`；侧栏/按钮按权限过滤，未就绪时乐观放行避免闪烁 |
+
+物料读路径统一走「查看库存 + 该等级」：列表、详情、扫码、流水、房间平面图、AI 实时库存、MCP 工具都读同一套判定；不满足时返回 404。
+
+### 内容覆盖（界面文案 + 使用引导）
+
+| 层 | 实现 |
+|---|---|
+| 数据表 | `SiteTexts`（key → value）、`GuideContents`（TourKey → StepsJson/Enabled/Version）、`UserTourProgresses`（UserId+TourKey 唯一） |
+| 读取 | `GET /api/content/texts`（匿名 + default 限流）、`GET /api/content/guides`（登录） |
+| 前端 | `ContentProvider`：未登录不请求 guides；`useCopy`、`useTourDefs` |
+| 引导引擎 | `TourProvider` / `TourOverlay` / `TourBubble`：遮罩挖洞、跨页启动、无 target 的纯说明步骤居中展示 |
+| 编辑 | `/admin/content`：位置优先展示、隐藏技术 key、只看已修改、步骤气泡卡片、预览播放 |
 
 ---
 

@@ -1,7 +1,7 @@
 # TeamPortal 部署与工作流手册（开发 Agent 必读）
 
 > 面向对象：AI 开发 Agent / 新成员。读完即可安全地开发、部署、回滚，不踩坑。
-> 最后更新：2026-09-05（全自动部署闭环上线日）
+> 最后更新：2026-12-06（补充：当前服务器实际部署方式、证书续期 cron、`deploy.sh` 本地改动问题）
 
 ---
 
@@ -29,7 +29,15 @@ deploy.sh（纯拉取，服务器永不构建）→ docker compose up -d --no-bu
 ```
 
 **服务器**：阿里云 8.137.161.160（admin 用户，1.8G 内存，内存红线意识必须刻进脑子）
-**栈**：.NET 10 后端(8080) + Next.js 16 前端(3000) + wiki-nginx(80)，全 Docker
+**栈**：.NET 10 后端(8080) + Next.js 16 前端(3000) + wiki-nginx(80/443)，全 Docker
+
+### 当前服务器实际状态（2026-12-06）
+
+- ✅ 运行中：`teamportal-frontend-1` / `teamportal-backend-1`（ghcr 镜像 tag `sha-<完整40位sha>`）+ `wiki-nginx`
+- ⚠️ **自动部署 watcher 未安装**（root crontab 里没有 auto-deploy 条目）→ 更新需手动拉镜像部署（见 §3.2）
+- ⚠️ 服务器工作区 `deploy/deploy.sh`、`docker-compose.yml`、`docker-compose.wiki.yml`、`wiki.conf` 有本地改动，导致 `deploy.sh` 第一步 `git pull` 报冲突并中止；不要直接覆盖，先把改动整理回仓库
+- ✅ TLS 续期：root cron 每 6 小时（第 17 分）`certbot renew --webroot` + reload `wiki-nginx`，日志 `deploy/certbot-renew.log`
+- ✅ 数据备份：应用内每 6 小时自动备份到 `data/backups/db/`（部署前另有一次自动备份）
 
 ---
 
@@ -56,6 +64,19 @@ deploy.sh（纯拉取，服务器永不构建）→ docker compose up -d --no-bu
 - 当前版本：`cat ~/teamportal/deploy/.deployed_sha`
 
 ### 3.2 手动部署 / 回滚 ⚠️ 回滚前必读
+
+**当前推荐（绕过 `git pull`，只换镜像）：**
+
+```bash
+cd ~/teamportal
+export TEAMPORTAL_IMAGE_TAG=sha-<完整40位sha>
+sudo -E docker compose -f docker-compose.yml -f docker-compose.ghcr.yml -f docker-compose.limits.yml pull
+sudo -E docker compose -f docker-compose.yml -f docker-compose.ghcr.yml -f docker-compose.limits.yml up -d --no-build
+sudo docker inspect teamportal-frontend-1 teamportal-backend-1 --format '{{.Name}} {{.Config.Image}}'
+```
+
+> 注意：`export TEAMPORTAL_IMAGE_TAG` 必须和 `up` 在同一个 shell；漏掉会让 compose 回落到 `:latest`（2026-12-05 踩过）。
+
 ```bash
 # 回滚到指定 commit（镜像 tag 是 sha-<完整40位sha>，短 sha 会 manifest unknown！）
 touch ~/teamportal/deploy/AUTO_DEPLOY_OFF     # ① 先暂停自动部署，否则 5 分钟后会被拉回最新
@@ -93,6 +114,8 @@ rm ~/teamportal/deploy/AUTO_DEPLOY_OFF        # ③ 调试完恢复自动跟踪
 | 7 | root 跑 git 操作会污染 .git 属主 | deploy.sh 已内置 `sudo -u admin` 防护，别绕过 |
 | 8 | **裸 gitignore 规则会吞源码**：`logs/` 匹配任意深度，仓库重建时把 `web/app/.../admin/logs/` 页面从索引剔除 → CI 镜像 404 | 规则一律限定根目录 `/logs/`；服务器工作区的孤儿文件会让本地一切正常，极具迷惑性 |
 | 9 | **CI 干净 checkout ≠ 服务器工作区** | 调试"线上缺东西"先 `git ls-files` 确认文件真的入库了；E2E 已加路由完整性守卫防复发 |
+| 10 | **服务器工作区的本地改动会让 `deploy.sh` 的 git pull 失败** | 部署中止在第一步；手动用 `docker compose pull && up -d --no-build` 绕过，长期要把本地改动整理回仓库 |
+| 11 | **登录页 401 自跳登录页会无限刷新**（2026-12-05 故障） | 未登录时全局 ContentProvider 请求需登录的 `/api/content/guides` → 401 → 跳登录页 → 重载 → 循环；已修复：未登录不请求 + 登录页上不跳 |
 
 ---
 
@@ -110,6 +133,18 @@ systemctl list-timers teamportal-autodeploy.timer
 free -m; docker stats --no-stream
 # 强制让 watcher 重新部署当前最新
 rm ~/teamportal/deploy/.deployed_sha         # 下一轮(≤5分钟)会重新执行部署
+
+# 证书续期（IP 证书约 6 天有效，过期全站 HTTPS 失效）
+sudo crontab -l | grep certbot
+sudo tail -n 20 ~/teamportal/deploy/certbot-renew.log
+echo | openssl s_client -connect 127.0.0.1:443 -servername 8.137.161.160 2>/dev/null | openssl x509 -noout -dates
+
+# 登录页是否在自动刷新（历史故障，已修复；复现先看浏览器 Network）
+curl -k -H 'Host: 8.137.161.160' -sS -o /dev/null -w 'login=%{http_code}\n' https://127.0.0.1/auth/login
+curl -k -H 'Host: 8.137.161.160' -sS -o /dev/null -w 'guides=%{http_code}\n' https://127.0.0.1/api/content/guides   # 401 正常
+
+# 通知 SSE 异常
+sudo docker logs teamportal-backend-1 --since 10m 2>&1 | grep -i 'InvalidOperationException\|notifications/stream'
 
 # 知识库"能读不能写"（保存报 400 / 提示没有写入权限）
 #   后端容器以非 root 的 app 用户运行（src/TeamPortal/Dockerfile 的 USER app），
