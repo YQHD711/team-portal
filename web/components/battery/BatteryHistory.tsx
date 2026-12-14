@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { datedFilename, saveBlob } from "@/lib/download";
+import { createHistoryWorkbook } from "./exportBatteryHistory";
 import { displayName, type BatteryLoan } from "./batteryTypes";
 
 function historyTime(value: string | null) {
@@ -10,12 +12,33 @@ function historyTime(value: string | null) {
   return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-export function BatteryHistory({ refreshVersion = 0 }: { refreshVersion?: number }) {
+export function BatteryHistory({ refreshVersion = 0, canExport = false }: { refreshVersion?: number; canExport?: boolean }) {
   const [loans, setLoans] = useState<BatteryLoan[]>([]);
   const [activeOnly, setActiveOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  function exportCurrent() {
+    setExportError(null);
+    try {
+      const rows = loans.map(loan => [
+        loan.battery?.code ?? `电池 #${loan.batteryId}`,
+        displayName(loan.user) || `用户 #${loan.userId}`,
+        loan.user?.studentId || "未提供", historyTime(loan.borrowedAt),
+        loan.returnedAt ? displayName(loan.returnedBy) || "未记录操作人" : "—",
+        loan.returnedAt ? loan.returnedBy?.studentId || "未提供" : "—",
+        historyTime(loan.returnedAt), loan.returnedAt ? "已归还" : "未归还",
+      ]);
+      saveBlob(createHistoryWorkbook([
+        ["电池编号", "借用人", "借用人学号", "借出时间", "归还人", "归还人学号", "归还时间", "状态"],
+        ...rows,
+      ]), datedFilename(`电池借还-${activeOnly ? "未归还" : "当前记录"}-${loans.length}条`, "xlsx"));
+    } catch {
+      setExportError("导出失败，请再次点击导出。");
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +63,11 @@ export function BatteryHistory({ refreshVersion = 0 }: { refreshVersion?: number
     <section aria-label="借还历史" className="rounded-xl border border-border bg-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-medium">借还历史</h2>
+        {canExport && <button type="button" onClick={exportCurrent}
+          disabled={loading || !!error || loans.length === 0}
+          className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50">
+          导出当前记录（Excel）
+        </button>}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={activeOnly} onChange={e => {
             setActiveOnly(e.target.checked); setLoading(true); setError(null);
@@ -47,6 +75,8 @@ export function BatteryHistory({ refreshVersion = 0 }: { refreshVersion?: number
         </label>
       </div>
       <p className="mt-2 text-xs text-muted">按借出时间倒序，最多显示最近 500 条{activeOnly ? "未归还" : ""}记录。时间按当前设备时区显示。</p>
+      {canExport && <p className="mt-2 text-xs text-muted">导出内容与当前表格一致，跟随未归还筛选，最多 500 条。</p>}
+      {exportError && <p role="alert" className="mt-2 text-sm text-danger">{exportError}</p>}
       {loading ? <p role="status" className="py-6 text-sm text-muted">正在加载借还记录…</p>
         : error ? <div role="alert" className="py-6 text-sm text-danger">
           <p>借还记录加载失败：{error}</p>

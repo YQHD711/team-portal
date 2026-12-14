@@ -3,8 +3,10 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { BatteryHistory } from "@/components/battery/BatteryHistory";
 import { api } from "@/lib/api";
+import { saveBlob } from "@/lib/download";
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn() } }));
+vi.mock("@/lib/download", () => ({ saveBlob: vi.fn(), datedFilename: (prefix: string) => prefix + ".xlsx" }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("展示接口记录中的双方身份，保留学号前导零，并向后台筛选未归还", async () => {
@@ -22,6 +24,22 @@ it("展示接口记录中的双方身份，保留学号前导零，并向后台�
   fireEvent.click(screen.getByLabelText("仅看未归还"));
   expect(await screen.findByText("暂无未归还记录")).toBeInTheDocument();
   expect(api.get).toHaveBeenLastCalledWith("/api/battery/loans?take=500&activeOnly=true");
+});
+
+it("导出按钮在无数据时禁用，筛选后导出对应记录数", async () => {
+  const loan = { id: 1, batteryId: 1, userId: 1, borrowedAt: "2026-12-01T08:00:00Z", returnedAt: null };
+  vi.mocked(api.get).mockResolvedValueOnce([loan, { ...loan, id: 2 }]).mockResolvedValueOnce([loan]);
+  render(<BatteryHistory canExport />);
+  const button = screen.getByRole("button", { name: "导出当前记录（Excel）" });
+  expect(button).toBeDisabled();
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(saveBlob).toHaveBeenLastCalledWith(expect.any(Blob), "电池借还-当前记录-2条.xlsx");
+  fireEvent.click(screen.getByLabelText("仅看未归还"));
+  expect(button).toBeDisabled();
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(saveBlob).toHaveBeenLastCalledWith(expect.any(Blob), "电池借还-未归还-1条.xlsx");
 });
 
 it("失败时显示重试，不将错误当成空记录", async () => {
