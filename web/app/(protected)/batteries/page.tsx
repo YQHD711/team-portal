@@ -8,7 +8,8 @@ import { Loader2, Plus, QrCode, ScanLine, Search } from "lucide-react";
 
 import { BatteryCard } from "@/components/battery/BatteryCard";
 import { BatteryLabelExportButton } from "@/components/battery/BatteryLabelExportButton";
-import { type BatteryItem, type BatteryLoan } from "@/components/battery/batteryTypes";
+import { type BatteryItem } from "@/components/battery/batteryTypes";
+import { BatteryStats } from "@/components/battery/BatteryStats";
 import { BatteryHistory } from "@/components/battery/BatteryHistory";
 import { BatteryCreateForm } from "@/components/battery/BatteryCreateForm";
 
@@ -26,8 +27,6 @@ export default function BatteriesPage() {
   const isStaff = user?.role === "admin" || user?.role === "部长";
 
   const [items, setItems] = useState<BatteryItem[]>([]);
-  const [mine, setMine] = useState<BatteryLoan[]>([]);
-  const [overdue, setOverdue] = useState<BatteryLoan[]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -49,8 +48,6 @@ export default function BatteriesPage() {
       .then(setItems)
       .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : "加载失败"))
       .finally(() => setLoading(false));
-    api.get<BatteryLoan[]>("/api/battery/mine").then(setMine).catch(() => {});
-    api.get<BatteryLoan[]>("/api/battery/overdue").then(setOverdue).catch(() => {});
     setHistoryVersion(v => v + 1);
   }, [status, search]);
 
@@ -121,18 +118,7 @@ export default function BatteriesPage() {
         </div>
       </div>
 
-      {(mine.length > 0 || overdue.length > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-border bg-surface p-4">
-            <div className="text-xs font-medium text-faint">我在借</div>
-            <div className="mt-1 text-2xl font-bold">{mine.length}</div>
-          </div>
-          <div className={`rounded-xl border p-4 ${overdue.length > 0 ? "border-danger/50 bg-danger/5" : "border-border bg-surface"}`}>
-            <div className="text-xs font-medium text-faint">超时未还（全队）</div>
-            <div className={`mt-1 text-2xl font-bold ${overdue.length > 0 ? "text-danger" : ""}`}>{overdue.length}</div>
-          </div>
-        </div>
-      )}
+      <BatteryStats key={historyVersion} />
 
       {showForm && (
         <BatteryCreateForm onSubmit={createBattery} onCancel={() => setShowForm(false)} />
