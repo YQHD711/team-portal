@@ -4,12 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/hooks";
-import { Download, Loader2, Plus, QrCode, ScanLine, Search } from "lucide-react";
-import { saveBlob } from "@/lib/download";
+import { Loader2, Plus, QrCode, ScanLine, Search } from "lucide-react";
+
 import { BatteryCard } from "@/components/battery/BatteryCard";
 import { BatteryLabelExportButton } from "@/components/battery/BatteryLabelExportButton";
 import { type BatteryItem, type BatteryLoan } from "@/components/battery/batteryTypes";
-import { RecentLoans } from "@/components/battery/RecentLoans";
+import { BatteryHistory } from "@/components/battery/BatteryHistory";
 import { BatteryCreateForm } from "@/components/battery/BatteryCreateForm";
 
 const STATUS_FILTERS = [
@@ -28,7 +28,7 @@ export default function BatteriesPage() {
   const [items, setItems] = useState<BatteryItem[]>([]);
   const [mine, setMine] = useState<BatteryLoan[]>([]);
   const [overdue, setOverdue] = useState<BatteryLoan[]>([]);
-  const [recentLoans, setRecentLoans] = useState<BatteryLoan[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
@@ -51,7 +51,7 @@ export default function BatteriesPage() {
       .finally(() => setLoading(false));
     api.get<BatteryLoan[]>("/api/battery/mine").then(setMine).catch(() => {});
     api.get<BatteryLoan[]>("/api/battery/overdue").then(setOverdue).catch(() => {});
-    api.get<BatteryLoan[]>("/api/battery/loans?take=10").then(setRecentLoans).catch(() => {});
+    setHistoryVersion(v => v + 1);
   }, [status, search]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
@@ -175,7 +175,7 @@ export default function BatteriesPage() {
         </div>
       )}
 
-      <RecentLoans loans={recentLoans} />
+      <BatteryHistory refreshVersion={historyVersion} />
     </div>
   );
 }
