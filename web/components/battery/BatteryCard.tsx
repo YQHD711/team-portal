@@ -43,7 +43,13 @@ export function BatteryCard({ battery, busy, readOnly, onBorrow, onReturn, onEdi
             <span className="text-faint">· {formatTime(battery.borrowedAt)}</span>
           </div>
         ) : (
-          <div className="text-faint">在库（可借出）</div>
+          <div className="text-faint">{
+            battery.status === "in_stock" ? "在库" :
+            battery.status === "charging" ? "充电中，暂不可借出" :
+            battery.status === "repair" ? "维修中，暂不可借出" :
+            battery.status === "retired" ? "已退役，不可借出" :
+            "状态待确认，请联系管理员"
+          }</div>
         )}
         {battery.health && battery.health !== "正常" && (
           <div className="text-xs text-warning">健康度：{battery.health}</div>
