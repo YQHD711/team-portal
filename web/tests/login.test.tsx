@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import LoginPage, { loginTarget } from "@/app/auth/login/page";
+import LoginPage from "@/app/auth/login/page";
+import { loginTarget } from "@/lib/login-target";
 import { api } from "@/lib/api";
 import { setToken } from "@/lib/auth";
 
