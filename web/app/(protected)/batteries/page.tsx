@@ -174,7 +174,7 @@ export default function BatteriesPage() {
         </div>
       )}
 
-      <BatteryHistory refreshVersion={historyVersion} canExport={isStaff} />
+      <BatteryHistory refreshVersion={historyVersion} canExport={isStaff} canViewStudentIds={isStaff} />
     </div>
   );
 }

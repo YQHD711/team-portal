@@ -12,7 +12,7 @@ function historyTime(value: string | null) {
   return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-export function BatteryHistory({ refreshVersion = 0, canExport = false }: { refreshVersion?: number; canExport?: boolean }) {
+export function BatteryHistory({ refreshVersion = 0, canExport = false, canViewStudentIds = false }: { refreshVersion?: number; canExport?: boolean; canViewStudentIds?: boolean }) {
   const [loans, setLoans] = useState<BatteryLoan[]>([]);
   const [activeOnly, setActiveOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -89,18 +89,18 @@ export function BatteryHistory({ refreshVersion = 0, canExport = false }: { refr
           <p className="mt-2 text-xs text-muted">本次显示 {loans.length} 条{loans.length === 500 ? "，已达到显示上限，可能还有更早记录" : ""}。</p>
           {/* 表格保持可读列宽，手机端在容器内横向滚动。 */}
           <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="借还记录表格，可横向滚动">
-            <table className="w-full min-w-[960px] text-left text-sm">
-              <caption className="sr-only">借用人与归还人分别记录，学号缺失时显示未提供</caption>
+            <table className={`w-full ${canViewStudentIds ? "min-w-[960px]" : "min-w-[720px]"} text-left text-sm`}>
+              <caption className="sr-only">借用人与归还人分别记录</caption>
               <thead className="border-b border-border text-muted"><tr>
-                {["电池编号", "借用人", "借用人学号", "借出时间", "归还人", "归还人学号", "归还时间", "状态"].map(title => <th key={title} scope="col" className="whitespace-nowrap px-3 py-3 font-medium">{title}</th>)}
+                {["电池编号", "借用人", ...(canViewStudentIds ? ["借用人学号"] : []), "借出时间", "归还人", ...(canViewStudentIds ? ["归还人学号"] : []), "归还时间", "状态"].map(title => <th key={title} scope="col" className="whitespace-nowrap px-3 py-3 font-medium">{title}</th>)}
               </tr></thead>
               <tbody>{loans.map(loan => <tr key={loan.id} className="border-b border-border last:border-0">
                 <td className="px-3 py-3 font-mono">{loan.battery?.code ?? `电池 #${loan.batteryId}`}</td>
                 <td className="px-3 py-3">{displayName(loan.user) || `用户 #${loan.userId}`}{loan.authMethod === "idcode" && <span className="ml-2 text-xs text-muted" title="输学号免密认定">免密</span>}</td>
-                <td className="px-3 py-3 font-mono">{loan.user?.studentId || "未提供"}</td>
+                {canViewStudentIds && <td className="px-3 py-3 font-mono">{loan.user?.studentId || "未提供"}</td>}
                 <td className="whitespace-nowrap px-3 py-3">{historyTime(loan.borrowedAt)}</td>
                 <td className="px-3 py-3">{loan.returnedAt ? displayName(loan.returnedBy) || "未记录操作人" : "—"}</td>
-                <td className="px-3 py-3 font-mono">{loan.returnedAt ? loan.returnedBy?.studentId || "未提供" : "—"}</td>
+                {canViewStudentIds && <td className="px-3 py-3 font-mono">{loan.returnedAt ? loan.returnedBy?.studentId || "未提供" : "—"}</td>}
                 <td className="whitespace-nowrap px-3 py-3">{historyTime(loan.returnedAt)}</td>
                 <td className="whitespace-nowrap px-3 py-3">{loan.returnedAt ? "已归还" : "未归还"}</td>
               </tr>)}</tbody>
