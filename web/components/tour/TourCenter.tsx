@@ -1,6 +1,7 @@
 "use client";
 
 import { Modal } from "@/components/ui/Modal";
+import { createPortal } from "react-dom";
 import { useCurrentUser } from "@/lib/hooks";
 import { useTourDefs } from "@/components/content/ContentProvider";
 import { visibleTours } from "@/lib/tours/registry";
@@ -28,7 +29,10 @@ export function TourCenter({ open, onClose }: { open: boolean; onClose: () => vo
     await reset();
   }
 
-  return (
+  // 弹窗挂到页面根部，避免顶栏毛玻璃将 fixed 遮罩限制在导航栏内。
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
     <Modal open={open} onClose={onClose} title="使用引导">
       <div className="space-y-2">
         <p className="text-xs text-muted">每条功能引导都可以单独重看；完成后不会自动再弹。</p>
@@ -67,6 +71,7 @@ export function TourCenter({ open, onClose }: { open: boolean; onClose: () => vo
         className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-muted hover:bg-surface-hover hover:text-foreground">
         <RotateCcw className="h-3.5 w-3.5" />重置全部引导
       </button>
-    </Modal>
+    </Modal>,
+    document.body
   );
 }
