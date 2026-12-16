@@ -31,27 +31,33 @@ export default function BatteriesPage() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
+  const [submittedSearch, setSubmittedSearch] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
 
-  const fetchAll = useCallback(() => {
+  const fetchItems = useCallback(() => {
     setLoading(true);
     setLoadError(null);
     const q = new URLSearchParams();
     if (status) q.set("status", status);
-    if (search.trim()) q.set("search", search.trim());
+    if (submittedSearch) q.set("search", submittedSearch);
     // 加载失败必须与"空数据"区分开：否则管理员会以为没电池而重复建档
     api.get<BatteryItem[]>(`/api/battery?${q.toString()}`)
       .then(setItems)
       .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : "加载失败"))
       .finally(() => setLoading(false));
-    setHistoryVersion(v => v + 1);
-  }, [status, search]);
+  }, [status, submittedSearch]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  // 搜索和筛选仅刷新电池列表，统计与历史首次挂载时自行加载。
+  useEffect(() => { fetchItems(); }, [fetchItems]);
+
+  const fetchAll = () => {
+    fetchItems();
+    setHistoryVersion(v => v + 1);
+  };
 
   // 写操作失败必须可见：借出失败被当成成功会直接导致账实错乱
   const doBorrow = async (b: BatteryItem) => {
@@ -127,7 +133,14 @@ export default function BatteriesPage() {
       <div className="flex flex-wrap items-center gap-2" data-guide="battery-active">
         <div className="relative flex-1 min-w-[180px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-          <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === "Enter") fetchAll(); }}
+          <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
+            // 中文输入法确认选词时的回车不提交搜索。
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            const query = search.trim();
+            if (query === submittedSearch) fetchItems();
+            else setSubmittedSearch(query);
+          }}
             className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm" placeholder="搜编码或型号，回车查询" />
         </div>
         <select value={status} onChange={e => setStatus(e.target.value)}
@@ -144,7 +157,7 @@ export default function BatteriesPage() {
       ) : loadError ? (
         <div className="rounded-xl border border-danger/40 bg-danger/5 p-12 text-center">
           <p className="text-sm font-medium text-danger">加载失败：{loadError}</p>
-          <button onClick={fetchAll} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-surface-hover">重试</button>
+          <button onClick={fetchItems} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-surface-hover">重试</button>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-12 text-center text-faint">
