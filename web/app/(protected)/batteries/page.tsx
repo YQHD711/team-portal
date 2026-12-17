@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/hooks";
-import { Download, Loader2, Plus, QrCode, ScanLine, Search } from "lucide-react";
-import { saveBlob } from "@/lib/download";
+import { Loader2, Plus, QrCode, ScanLine, Search } from "lucide-react";
+
 import { BatteryCard } from "@/components/battery/BatteryCard";
 import { BatteryLabelExportButton } from "@/components/battery/BatteryLabelExportButton";
-import { type BatteryItem, type BatteryLoan } from "@/components/battery/batteryTypes";
-import { RecentLoans } from "@/components/battery/RecentLoans";
+import { type BatteryItem } from "@/components/battery/batteryTypes";
+import { BatteryStats } from "@/components/battery/BatteryStats";
+import { BatteryHistory } from "@/components/battery/BatteryHistory";
 import { BatteryCreateForm } from "@/components/battery/BatteryCreateForm";
 
 const STATUS_FILTERS = [
@@ -26,35 +27,37 @@ export default function BatteriesPage() {
   const isStaff = user?.role === "admin" || user?.role === "部长";
 
   const [items, setItems] = useState<BatteryItem[]>([]);
-  const [mine, setMine] = useState<BatteryLoan[]>([]);
-  const [overdue, setOverdue] = useState<BatteryLoan[]>([]);
-  const [recentLoans, setRecentLoans] = useState<BatteryLoan[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
+  const [submittedSearch, setSubmittedSearch] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
 
-  const fetchAll = useCallback(() => {
+  const fetchItems = useCallback(() => {
     setLoading(true);
     setLoadError(null);
     const q = new URLSearchParams();
     if (status) q.set("status", status);
-    if (search.trim()) q.set("search", search.trim());
+    if (submittedSearch) q.set("search", submittedSearch);
     // 加载失败必须与"空数据"区分开：否则管理员会以为没电池而重复建档
     api.get<BatteryItem[]>(`/api/battery?${q.toString()}`)
       .then(setItems)
       .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : "加载失败"))
       .finally(() => setLoading(false));
-    api.get<BatteryLoan[]>("/api/battery/mine").then(setMine).catch(() => {});
-    api.get<BatteryLoan[]>("/api/battery/overdue").then(setOverdue).catch(() => {});
-    api.get<BatteryLoan[]>("/api/battery/loans?take=10").then(setRecentLoans).catch(() => {});
-  }, [status, search]);
+  }, [status, submittedSearch]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  // 搜索和筛选仅刷新电池列表，统计与历史首次挂载时自行加载。
+  useEffect(() => { fetchItems(); }, [fetchItems]);
+
+  const fetchAll = () => {
+    fetchItems();
+    setHistoryVersion(v => v + 1);
+  };
 
   // 写操作失败必须可见：借出失败被当成成功会直接导致账实错乱
   const doBorrow = async (b: BatteryItem) => {
@@ -121,18 +124,7 @@ export default function BatteriesPage() {
         </div>
       </div>
 
-      {(mine.length > 0 || overdue.length > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-border bg-surface p-4">
-            <div className="text-xs font-medium text-faint">我在借</div>
-            <div className="mt-1 text-2xl font-bold">{mine.length}</div>
-          </div>
-          <div className={`rounded-xl border p-4 ${overdue.length > 0 ? "border-danger/50 bg-danger/5" : "border-border bg-surface"}`}>
-            <div className="text-xs font-medium text-faint">超时未还（全队）</div>
-            <div className={`mt-1 text-2xl font-bold ${overdue.length > 0 ? "text-danger" : ""}`}>{overdue.length}</div>
-          </div>
-        </div>
-      )}
+      <BatteryStats key={historyVersion} />
 
       {showForm && (
         <BatteryCreateForm onSubmit={createBattery} onCancel={() => setShowForm(false)} />
@@ -141,7 +133,14 @@ export default function BatteriesPage() {
       <div className="flex flex-wrap items-center gap-2" data-guide="battery-active">
         <div className="relative flex-1 min-w-[180px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-          <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === "Enter") fetchAll(); }}
+          <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
+            // 中文输入法确认选词时的回车不提交搜索。
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            const query = search.trim();
+            if (query === submittedSearch) fetchItems();
+            else setSubmittedSearch(query);
+          }}
             className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm" placeholder="搜编码或型号，回车查询" />
         </div>
         <select value={status} onChange={e => setStatus(e.target.value)}
@@ -158,7 +157,7 @@ export default function BatteriesPage() {
       ) : loadError ? (
         <div className="rounded-xl border border-danger/40 bg-danger/5 p-12 text-center">
           <p className="text-sm font-medium text-danger">加载失败：{loadError}</p>
-          <button onClick={fetchAll} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-surface-hover">重试</button>
+          <button onClick={fetchItems} className="mt-3 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-surface-hover">重试</button>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-12 text-center text-faint">
@@ -175,7 +174,7 @@ export default function BatteriesPage() {
         </div>
       )}
 
-      <RecentLoans loans={recentLoans} />
+      <BatteryHistory refreshVersion={historyVersion} canExport={isStaff} canViewStudentIds={isStaff} />
     </div>
   );
 }

@@ -7,7 +7,7 @@ export const batteryTour: TourDef = {
   roles: ALL_ROLES,
   entry: "/batteries",
   autoStart: true,
-  version: 1,
+  version: 2,
   steps: [
     {
       id: "entry",
@@ -28,7 +28,7 @@ export const batteryTour: TourDef = {
       id: "active",
       target: "battery-active",
       title: "筛选与在借状态",
-      body: "按状态筛选电池；页面顶部两张卡汇总「我在借」和「超时未还（全队）」。",
+      body: "输入电池编号或型号后按回车查询，也可以按状态筛选。顶部四张卡分别显示「在库（全队）」「借出（全队）」「其中逾期未还」和「我在借」。全队统计不受搜索和筛选影响。",
       placement: "top",
     },
     {

@@ -33,7 +33,8 @@
     "recharts": "^3.9.2",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.6.0",
-    "uplot": "1.6.32"
+    "uplot": "1.6.32",
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

@@ -3,6 +3,7 @@
 export interface BatteryBorrower {
   id: number;
   username: string;
+  studentId?: string | null;
   /** 显示姓名（用户自改）；为空回落 username（登录名/学号）。 */
   displayName?: string | null;
 }
@@ -35,7 +36,7 @@ export interface BatteryLoan {
   borrowedAt: string;
   returnedAt: string | null;
   returnedByUserId: number | null;
-  /** 归还操作人（代还时与借用人不同）；null = 未归还或本人归还。 */
+  /** 归还操作人（代还时与借用人不同）；为空时不能推断为本人归还。 */
   returnedBy: BatteryBorrower | null;
   /** 借出认定方式：web/password/idcode（idcode 为免密弱认定） */
   authMethod?: string | null;
