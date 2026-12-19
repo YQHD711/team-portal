@@ -180,10 +180,11 @@ public partial class BatteryService
     /// 并发防护：用**条件更新抢占**（UPDATE ... WHERE Status='in_stock'），
     /// 抢不到的请求直接 409 —— 两个并发请求只会有一个成功，杜绝双借双流水。
     /// </summary>
-    public async Task<BatteryLoan> BorrowAsync(int batteryId, int borrowerId, string? note, string? authMethod = null)
+    public async Task<BatteryLoan> BorrowAsync(int batteryId, int borrowerId, string? note, string? authMethod = null,
+        DateTime? occurredAt = null)
     {
         EnsureLength(note, NotesMaxLength, "备注");
-        var now = DateTime.UtcNow;
+        var now = occurredAt ?? DateTime.UtcNow;
 
         // 健康度禁借：鼓包/漏液/报废是热失控前兆，任何状态都不该进飞机 ——
         // 写进条件更新的 WHERE（原子拦截），与状态检查同一道闸
@@ -226,7 +227,8 @@ public partial class BatteryService
     /// 归还健康检查（补责任链断点）：归还时声明健康度，异常（鼓包/漏液/过放/报废）
     /// 自动转维修禁借并通知管理员 —— 坏电池不再静默回库。
     /// </summary>
-    public async Task<BatteryLoan> ReturnAsync(int batteryId, int operatorId, string? note, string? health = null)
+    public async Task<BatteryLoan> ReturnAsync(int batteryId, int operatorId, string? note, string? health = null,
+        DateTime? occurredAt = null)
     {
         var item = await _db.BatteryItems.FindAsync(batteryId)
             ?? throw new InvalidOperationException("电池不存在");
@@ -239,13 +241,13 @@ public partial class BatteryService
             .FirstOrDefaultAsync()
             ?? throw new InvalidOperationException("找不到未归还的借出记录，请先核对台账");
 
-        CloseLoan(loan, operatorId, note);
+        CloseLoan(loan, operatorId, note, occurredAt);
         var abnormal = !string.IsNullOrWhiteSpace(health) && AbnormalHealths.Contains(health.Trim());
         item.Health = string.IsNullOrWhiteSpace(health) ? item.Health : health.Trim();
         item.Status = abnormal ? "repair" : StatusInStock;
         item.CurrentBorrowerId = null;
         item.BorrowedAt = null;
-        item.UpdatedAt = DateTime.UtcNow;
+        item.UpdatedAt = occurredAt ?? DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
         if (abnormal)
@@ -327,9 +329,10 @@ public partial class BatteryService
         foreach (var loan in loans) CloseLoan(loan, operatorId, note);
     }
 
-    private static void CloseLoan(BatteryLoan loan, int? operatorId, string? note)
+    private static void CloseLoan(BatteryLoan loan, int? operatorId, string? note,
+        DateTime? returnedAt = null)
     {
-        loan.ReturnedAt = DateTime.UtcNow;
+        loan.ReturnedAt = returnedAt ?? DateTime.UtcNow;
         loan.ReturnedByUserId = operatorId;
         // 备注**追加**而非覆盖：强制回库等操作不应抹掉原始借出备注
         var addition = string.IsNullOrWhiteSpace(note) ? null : note.Trim();

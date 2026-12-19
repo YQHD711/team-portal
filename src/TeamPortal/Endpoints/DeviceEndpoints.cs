@@ -150,7 +150,7 @@ public static class DeviceEndpoints
 
         // 遥测上报：payload 原样落库，先保证"能收、能回放"
         group.MapPost("/telemetry", async (TelemetryRequest req, HttpContext ctx,
-            DeviceAuthService auth, AppDbContext db) =>
+            DeviceAuthService auth, AppDbContext db, DeviceSyncService sync) =>
         {
             var device = await auth.AuthenticateAsync(ctx);
             if (device is null) return Unauthorized();
@@ -159,14 +159,24 @@ public static class DeviceEndpoints
             if (payload.Length > MaxPayloadChars)
                 return Results.Problem($"payload 超过 {MaxPayloadChars} 字符", statusCode: 400);
 
+            var requestId = string.IsNullOrWhiteSpace(req.RequestId) ? null : req.RequestId.Trim();
+            if (requestId is { Length: > 64 })
+                return Results.Problem("requestId 不能超过 64 个字符", statusCode: 400);
+
             var kind = string.IsNullOrWhiteSpace(req.Kind) ? "telemetry" : req.Kind.Trim();
             if (kind.Length > 32) kind = kind[..32];
 
-            var row = new DeviceTelemetry { DeviceId = device.Id, Kind = kind, PayloadJson = payload };
-            db.DeviceTelemetries.Add(row);
-            await db.SaveChangesAsync();
+            var occurredAt = DeviceSyncService.NormalizeTime(req.OccurredAt);
+            var (row, duplicate) = await sync.SaveTelemetryAsync(device, kind, payload, requestId, occurredAt);
+            if (duplicate)
+                return Results.Ok(new
+                {
+                    id = row.Id, createdAt = row.CreatedAt, occurredAt = row.OccurredAt,
+                    requestId = row.RequestId, duplicate = true,
+                });
             return Results.Created($"/api/device/telemetry/{row.Id}",
-                new { id = row.Id, createdAt = row.CreatedAt });
+                new { id = row.Id, createdAt = row.CreatedAt, occurredAt = row.OccurredAt,
+                      requestId = row.RequestId, duplicate = false });
         });
 
         // 设备扫码/读卡后按编码查物料
@@ -249,7 +259,8 @@ WHERE Id = {found.Id} AND Quantity + {req.Delta} >= 0");
 }
 
 /// <summary>遥测上报体：Payload 原样保存，不做结构约束。</summary>
-public record TelemetryRequest(string? Kind, JsonElement? Payload);
+public record TelemetryRequest(string? Kind, JsonElement? Payload,
+    string? RequestId = null, DateTime? OccurredAt = null);
 
 /// <summary>库存变动上报体：Delta 正数入库、负数出库。</summary>
 public record StockDeltaRequest(int Delta, string? Note);

@@ -231,6 +231,7 @@ builder.Services.AddScoped<FinanceService>();
 builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<DeviceAuthService>();
 builder.Services.AddScoped<BatteryService>();
+builder.Services.AddScoped<DeviceSyncService>();
 builder.Services.AddScoped<StudyProgressService>();
 builder.Services.AddScoped<RagStatsService>();
 // 标签导出模板（task-17）：管理员维护、全队共用
@@ -823,6 +824,12 @@ static void MigrateExistingTables(AppDbContext db)
             )
         """);
         MigrateSql(conn, "CREATE INDEX IF NOT EXISTS IX_DeviceTelemetries_DeviceId_CreatedAt ON DeviceTelemetries (DeviceId, CreatedAt)");
+        // 幂等键 + 事件真实时间（补传时与 CreatedAt 区分）
+        MigrateSql(conn, "ALTER TABLE DeviceTelemetries ADD COLUMN RequestId TEXT",
+            "duplicate column");
+        MigrateSql(conn, "ALTER TABLE DeviceTelemetries ADD COLUMN OccurredAt TEXT",
+            "duplicate column");
+        MigrateSql(conn, "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceTelemetries_DeviceId_RequestId ON DeviceTelemetries (DeviceId, RequestId) WHERE RequestId IS NOT NULL");
 
         // ── 电池单件台账 + 借还流水 — 全新表,已有库不会由迁移自动创建
         MigrateSql(conn, """
@@ -899,6 +906,23 @@ static void MigrateExistingTables(AppDbContext db)
         // RemindedAt — 超时提醒去重（每日提醒一次）
         MigrateSql(conn, "ALTER TABLE BatteryLoans ADD COLUMN RemindedAt TEXT",
             "duplicate column");
+
+        // ── 设备借还幂等（同设备同 requestId 只执行一次）
+        MigrateSql(conn, """
+            CREATE TABLE IF NOT EXISTS DeviceActionRequests (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                DeviceId INTEGER NOT NULL,
+                RequestId TEXT NOT NULL,
+                Action TEXT NOT NULL,
+                BatteryCode TEXT NOT NULL,
+                StudentNo TEXT NOT NULL,
+                StatusCode INTEGER NOT NULL DEFAULT 200,
+                ResponseJson TEXT NOT NULL DEFAULT '{}',
+                CreatedAt TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (DeviceId) REFERENCES Devices(Id) ON DELETE CASCADE
+            )
+            """);
+        MigrateSql(conn, "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceActionRequests_Device_Request ON DeviceActionRequests (DeviceId, RequestId)");
 
         // ── SystemLogs 索引(性能 #2:管理页查询全表扫描→索引查找)──
         MigrateSql(conn, "CREATE INDEX IF NOT EXISTS IX_SystemLogs_Level_CreatedAt ON SystemLogs (Level, CreatedAt)", "duplicate");
