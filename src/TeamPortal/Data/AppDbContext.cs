@@ -45,6 +45,7 @@ public class AppDbContext : DbContext
     public DbSet<BatteryItem> BatteryItems => Set<BatteryItem>();
     public DbSet<BatteryLoan> BatteryLoans => Set<BatteryLoan>();
     public DbSet<DeviceSession> DeviceSessions => Set<DeviceSession>();
+    public DbSet<DeviceActionRequest> DeviceActionRequests => Set<DeviceActionRequest>();
     public DbSet<SiteText> SiteTexts => Set<SiteText>();
     public DbSet<GuideContent> GuideContents => Set<GuideContent>();
     public DbSet<UserTourProgress> UserTourProgresses => Set<UserTourProgress>();
@@ -438,11 +439,28 @@ public class AppDbContext : DbContext
         {
             entity.HasIndex(t => t.DeviceId);
             entity.HasIndex(t => t.CreatedAt);
+            entity.HasIndex(t => new { t.DeviceId, t.RequestId }).IsUnique()
+                .HasFilter("\"RequestId\" IS NOT NULL");
             entity.Property(t => t.Kind).IsRequired().HasMaxLength(32);
+            entity.Property(t => t.RequestId).HasMaxLength(64);
             entity.Property(t => t.PayloadJson).IsRequired();
             entity.HasOne(t => t.Device)
                 .WithMany()
                 .HasForeignKey(t => t.DeviceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeviceActionRequest>(entity =>
+        {
+            entity.HasIndex(r => new { r.DeviceId, r.RequestId }).IsUnique();
+            entity.HasIndex(r => r.CreatedAt);
+            entity.Property(r => r.RequestId).IsRequired().HasMaxLength(64);
+            entity.Property(r => r.Action).IsRequired().HasMaxLength(16);
+            entity.Property(r => r.BatteryCode).IsRequired().HasMaxLength(50);
+            entity.Property(r => r.StudentNo).IsRequired().HasMaxLength(60);
+            entity.HasOne<Device>()
+                .WithMany()
+                .HasForeignKey(r => r.DeviceId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
